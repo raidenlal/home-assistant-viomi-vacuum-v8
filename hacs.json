@@ -1,7 +1,4 @@
 {
-  "name": "Viomi Vacuum V8 (STYJ02YM)",
-  "domains": ["vacuum", "sensor"],
-  "homeassistant": "2024.12.0",
-  "iot_class": "local_polling",
-  "content_in_root": false
+  "name": "Viomi Vacuum V8",
+  "homeassistant": "2026.3.0"
 }
