@@ -1,35 +1,43 @@
-"""Support for the Viomi Vacuum V8 (STYJ02YM) robot."""
+"""The vacuum entity."""
 
-import ast
+from __future__ import annotations
+
+import json
 import logging
-from datetime import timedelta
-from functools import partial
+from typing import Any
 
-import voluptuous as vol
-
-import homeassistant.helpers.config_validation as cv
-from homeassistant.const import ATTR_ENTITY_ID, CONF_HOST, CONF_NAME, CONF_TOKEN
 from homeassistant.components.vacuum import (
-    PLATFORM_SCHEMA,
+    PLATFORM_SCHEMA as VACUUM_PLATFORM_SCHEMA,
+    Segment,
     StateVacuumEntity,
     VacuumActivity,
     VacuumEntityFeature,
 )
-from homeassistant.helpers.discovery import async_load_platform
-from miio import DeviceException, ViomiVacuum  # pylint: disable=import-error
+from homeassistant.config_entries import SOURCE_IMPORT
+from homeassistant.const import CONF_HOST, CONF_NAME, CONF_TOKEN
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
+
+from .const import CONF_CLOUD, CONF_ROOMS, DEFAULT_NAME, DOMAIN, ERROR_NONE, FAN_SPEEDS
+from .coordinator import ViomiConfigEntry, ViomiCoordinator
+from .entity import ViomiEntity
+from .robot import find_rooms, parse_rooms
+
+try:  # Home Assistant 2026.9 and later validate with probatio
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol  # type: ignore[no-redef]
 
 _LOGGER = logging.getLogger(__name__)
 
-DEFAULT_NAME = "Viomi Vacuum V8"
-DOMAIN = "viomi_vacuum_v8"
-DATA_KEY = "viomi_vacuum_v8"
-SCAN_INTERVAL = timedelta(seconds=30)
+PARALLEL_UPDATES = 1
 
-# ---------------------------------------------------------------------------
-# Platform schema
-# ---------------------------------------------------------------------------
-
-PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
+# The old YAML configuration. It's imported into a config entry once.
+PLATFORM_SCHEMA = VACUUM_PLATFORM_SCHEMA.extend(
     {
         vol.Required(CONF_HOST): cv.string,
         vol.Required(CONF_TOKEN): vol.All(cv.string, vol.Length(min=32, max=32)),
@@ -38,538 +46,338 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
     extra=vol.ALLOW_EXTRA,
 )
 
-# ---------------------------------------------------------------------------
-# Service definitions
-# ---------------------------------------------------------------------------
-
-SERVICE_CLEAN_ZONE = "clean_zone"
-SERVICE_CLEAN_AREA = "clean_area"
-SERVICE_CLEAN_POINT = "clean_point"
-SERVICE_CLEAN_SEGMENT = "clean_segment"
-SERVICE_OBS_CLEAN_ZONE = "xiaomi_clean_zone"
-SERVICE_OBS_CLEAN_POINT = "xiaomi_clean_point"
-
-ATTR_ZONE = "zone"
-ATTR_AREA = "area"
-ATTR_REPEATS = "repeats"
-ATTR_POINT = "point"
-ATTR_SEGMENTS = "segments"
-
-VACUUM_SERVICE_SCHEMA = vol.Schema(
-    {vol.Optional(ATTR_ENTITY_ID): cv.comp_entity_ids}
-)
-SERVICE_SCHEMA_CLEAN_ZONE = VACUUM_SERVICE_SCHEMA.extend(
-    {
-        vol.Required(ATTR_ZONE): vol.All(
-            list,
-            [
-                vol.ExactSequence(
-                    [vol.Coerce(float), vol.Coerce(float),
-                     vol.Coerce(float), vol.Coerce(float)]
-                )
-            ],
-        ),
-        vol.Required(ATTR_REPEATS): vol.All(
-            vol.Coerce(int), vol.Clamp(min=1, max=3)
-        ),
-    }
-)
-SERVICE_SCHEMA_CLEAN_AREA = VACUUM_SERVICE_SCHEMA.extend(
-    {
-        vol.Required(ATTR_AREA): vol.All(
-            list, [vol.ExactSequence([vol.Coerce(float)] * 8)]
-        ),
-        vol.Required(ATTR_REPEATS): vol.All(
-            vol.Coerce(int), vol.Clamp(min=1, max=3)
-        ),
-    }
-)
-SERVICE_SCHEMA_CLEAN_POINT = VACUUM_SERVICE_SCHEMA.extend(
-    {
-        vol.Required(ATTR_POINT): vol.ExactSequence(
-            [vol.Coerce(float), vol.Coerce(float)]
-        )
-    }
-)
-SERVICE_SCHEMA_CLEAN_SEGMENT = VACUUM_SERVICE_SCHEMA.extend(
-    {vol.Required(ATTR_SEGMENTS): vol.Any(vol.Coerce(int), [vol.Coerce(int)])}
-)
-
-SERVICE_TO_METHOD = {
-    SERVICE_CLEAN_ZONE: {
-        "method": "async_clean_zone",
-        "schema": SERVICE_SCHEMA_CLEAN_ZONE,
-    },
-    SERVICE_CLEAN_AREA: {
-        "method": "async_clean_area",
-        "schema": SERVICE_SCHEMA_CLEAN_AREA,
-    },
-    SERVICE_CLEAN_POINT: {
-        "method": "async_clean_point",
-        "schema": SERVICE_SCHEMA_CLEAN_POINT,
-    },
-    SERVICE_CLEAN_SEGMENT: {
-        "method": "async_clean_segment",
-        "schema": SERVICE_SCHEMA_CLEAN_SEGMENT,
-    },
-    # Legacy aliases (kept for backward compatibility)
-    SERVICE_OBS_CLEAN_ZONE: {
-        "method": "async_clean_zone",
-        "schema": SERVICE_SCHEMA_CLEAN_ZONE,
-    },
-    SERVICE_OBS_CLEAN_POINT: {
-        "method": "async_clean_point",
-        "schema": SERVICE_SCHEMA_CLEAN_POINT,
-    },
-}
-
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
-
-FAN_SPEEDS: dict[str, int] = {
-    "Silent": 0,
-    "Standard": 1,
-    "Medium": 2,
-    "Turbo": 3,
-}
-
-SUPPORT_VIOMI = (
+_BASE_FEATURES = (
     VacuumEntityFeature.STATE
+    | VacuumEntityFeature.START
     | VacuumEntityFeature.PAUSE
     | VacuumEntityFeature.STOP
     | VacuumEntityFeature.RETURN_HOME
     | VacuumEntityFeature.FAN_SPEED
     | VacuumEntityFeature.LOCATE
     | VacuumEntityFeature.SEND_COMMAND
-    | VacuumEntityFeature.START
+    | VacuumEntityFeature.MAP
 )
 
-STATE_CODE_TO_ACTIVITY: dict[int, VacuumActivity] = {
-    0: VacuumActivity.IDLE,
-    1: VacuumActivity.IDLE,
-    2: VacuumActivity.PAUSED,
-    3: VacuumActivity.CLEANING,
-    4: VacuumActivity.RETURNING,
-    5: VacuumActivity.DOCKED,
-    6: VacuumActivity.CLEANING,  # Vacuum & Mop
-    7: VacuumActivity.CLEANING,  # Mop only
-}
 
-ALL_PROPS = [
-    "run_state",
-    "mode",
-    "err_state",
-    "battary_life",
-    "box_type",
-    "mop_type",
-    "s_time",
-    "s_area",
-    "suction_grade",
-    "water_grade",
-    "remember_map",
-    "has_map",
-    "is_mop",
-    "has_newmap",
-    "hw_info",
-    "sw_info",
-    "start_time",
-    "order_time",
-    "v_state",
-    "zone_data",
-    "repeat_state",
-    "light_state",
-    "is_charge",
-    "is_work",
-]
-
-VACUUM_CARD_PROPS_REFERENCES: dict[str, str] = {
-    "cleaned_area": "s_area",
-    "cleaning_time": "s_time",
-}
-
-# ---------------------------------------------------------------------------
-# Platform setup
-# ---------------------------------------------------------------------------
-
-
-async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Set up the Viomi Vacuum V8 robot platform."""
-    if DATA_KEY not in hass.data:
-        hass.data[DATA_KEY] = {}
-
-    host = config[CONF_HOST]
-    token = config[CONF_TOKEN]
-    name = config[CONF_NAME]
-
-    _LOGGER.info("Initializing Viomi Vacuum at %s (token: %s…)", host, token[:5])
-    vacuum_device = ViomiVacuum(host, token)
-    entity = ViomiVacuumEntity(name, vacuum_device)
-    hass.data[DATA_KEY][host] = entity
-
-    async_add_entities([entity], update_before_add=False)
-
-    # Load companion battery sensor
-    hass.async_create_task(
-        async_load_platform(hass, "sensor", DOMAIN, {}, config)
+async def async_setup_platform(
+    hass: HomeAssistant,
+    config: ConfigType,
+    async_add_entities: Any,
+    discovery_info: DiscoveryInfoType | None = None,
+) -> None:
+    """Import the YAML configuration into a config entry."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_IMPORT},
+        data={
+            CONF_HOST: config[CONF_HOST],
+            CONF_TOKEN: config[CONF_TOKEN],
+            CONF_NAME: config[CONF_NAME],
+        },
+    )
+    imported = result["type"] is FlowResultType.CREATE_ENTRY or (
+        result["type"] is FlowResultType.ABORT
+        and result["reason"] == "already_configured"
+    )
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"deprecated_yaml_{config[CONF_HOST]}",
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="deprecated_yaml"
+        if imported
+        else "deprecated_yaml_import_failed",
+        translation_placeholders={
+            "host": config[CONF_HOST],
+            "reason": str(result.get("reason", "")),
+        },
     )
 
-    async def async_service_handler(service):
-        """Dispatch service calls to the appropriate entity method."""
-        method_info = SERVICE_TO_METHOD.get(service.service)
-        if not method_info:
-            _LOGGER.error("Unknown service: %s", service.service)
-            return
 
-        params = dict(service.data)
-        entity_ids = params.pop(ATTR_ENTITY_ID, None)
-        target_devices = [
-            dev
-            for dev in hass.data[DATA_KEY].values()
-            if entity_ids is None or dev.entity_id in entity_ids
-        ]
-
-        for device in target_devices:
-            method = getattr(device, method_info["method"], None)
-            if method:
-                await method(**params)
-
-        for device in target_devices:
-            await device.async_update_ha_state(True)
-
-    for service_name, method_info in SERVICE_TO_METHOD.items():
-        hass.services.async_register(
-            DOMAIN,
-            service_name,
-            async_service_handler,
-            schema=method_info["schema"],
-        )
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ViomiConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the vacuum entity."""
+    async_add_entities([ViomiVacuumEntity(entry.runtime_data)])
 
 
-# ---------------------------------------------------------------------------
-# Entity
-# ---------------------------------------------------------------------------
+class ViomiVacuumEntity(ViomiEntity, StateVacuumEntity):
+    """The robot itself."""
 
+    _attr_name = None
+    _attr_translation_key = "viomi"
+    _attr_fan_speed_list = list(FAN_SPEEDS)
 
-class ViomiVacuumEntity(StateVacuumEntity):
-    """Representation of a Viomi Vacuum V8 robot."""
-
-    def __init__(self, name: str, vacuum: ViomiVacuum) -> None:
-        """Initialize the vacuum entity."""
-        self._attr_name = name
-        self._vacuum = vacuum
-        self._last_clean_point: list[float] | None = None
-        self.vacuum_state: dict | None = None
-        self._attr_available = False
-
-    # ------------------------------------------------------------------
-    # State properties
-    # ------------------------------------------------------------------
+    def __init__(self, coordinator: ViomiCoordinator) -> None:
+        """Set up the vacuum entity."""
+        super().__init__(coordinator, None)
+        try:
+            self._rooms = parse_rooms(
+                coordinator.config_entry.options.get(CONF_ROOMS, "")
+            )
+        except ValueError:
+            _LOGGER.warning("Ignoring the room list, it has an entry without a number")
+            self._rooms = {}
+        features = _BASE_FEATURES
+        if self._rooms or CONF_CLOUD in coordinator.config_entry.data:
+            features |= VacuumEntityFeature.CLEAN_AREA
+        if coordinator.robot.capabilities.positions:
+            features |= VacuumEntityFeature.CLEAN_SPOT
+        self._attr_supported_features = features
 
     @property
     def activity(self) -> VacuumActivity | None:
-        """Return the current vacuum activity derived from run_state."""
-        if self.vacuum_state is None:
-            return None
-        try:
-            state_code = int(self.vacuum_state.get("run_state", -1))
-            return STATE_CODE_TO_ACTIVITY.get(state_code)
-        except (ValueError, TypeError):
-            _LOGGER.warning(
-                "Unexpected run_state value: %s",
-                self.vacuum_state.get("run_state"),
-            )
-            return None
+        """Return what the robot does."""
+        activity = self.status.activity
+        return None if activity is None else VacuumActivity(activity.value)
 
     @property
     def fan_speed(self) -> str | None:
-        """Return the current fan speed as a friendly name."""
-        if self.vacuum_state is None:
-            return None
-        speed = self.vacuum_state.get("suction_grade")
-        for label, value in FAN_SPEEDS.items():
-            if value == speed:
-                return label
-        return str(speed)
+        """Return the fan speed."""
+        return self.status.fan_speed
 
     @property
-    def fan_speed_list(self) -> list[str]:
-        """Return supported fan speed names ordered by intensity."""
-        return sorted(FAN_SPEEDS, key=FAN_SPEEDS.get)  # type: ignore[arg-type]
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the detailed status in words instead of codes."""
+        status = self.status
+        attributes: dict[str, Any] = {
+            "status": status.status,
+            "error": status.error,
+            "cleaned_area": status.cleaned_area,
+            "cleaning_time": status.cleaning_time,
+        }
+        if status.error != ERROR_NONE:
+            attributes["error_code"] = status.error_code
+        return attributes
 
-    @property
-    def supported_features(self) -> VacuumEntityFeature:
-        """Return supported features."""
-        return SUPPORT_VIOMI
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        """Return device state attributes for the UI."""
-        attrs: dict = {}
-        if self.vacuum_state is None:
-            return attrs
-        attrs.update(self.vacuum_state)
-        activity = self.activity
-        attrs["status"] = (
-            activity.value if activity
-            else f"Unknown ({self.vacuum_state.get('run_state')})"
+    async def async_added_to_hass(self) -> None:
+        """Check whether the rooms still match the area mapping, now and on new maps."""
+        await super().async_added_to_hass()
+        self._async_check_segments()
+        self.async_on_remove(
+            self.coordinator.map_manager.async_add_listener(self._async_check_segments)
         )
-        return attrs
 
-    # ------------------------------------------------------------------
-    # Commands
-    # ------------------------------------------------------------------
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to in-place entity ID changes (Home Assistant 2026.11+)."""
+        super().async_entity_id_changed(old_entity_id)
 
-    async def _try_command(self, error_msg: str, func, *args, **kwargs) -> bool:
-        """Execute a vacuum command; log and return False on failure."""
+    # Rooms
+
+    def _known_rooms(self) -> dict[int, str]:
+        """Return the rooms of the cloud map, else the rooms of the options."""
+        return self.coordinator.map_manager.rooms() or self._rooms
+
+    @callback
+    def _async_check_segments(self) -> None:
+        if not self.supported_features & VacuumEntityFeature.CLEAN_AREA:
+            return
+        if self.registry_entry is None or not (segments := self._segments()):
+            return
+        if (last_seen := self.last_seen_segments) is None:
+            return
+        # Renamed rooms keep their mapping; added or removed rooms need a new one.
+        if {segment.id for segment in last_seen} != {
+            segment.id for segment in segments
+        }:
+            self.async_create_segments_issue()
+        elif hasattr(self, "async_delete_segments_issue"):  # 2026.12+
+            self.async_delete_segments_issue()
+
+    def _segments(self) -> list[Segment]:
+        return [
+            Segment(id=str(room), name=name)
+            for room, name in self._known_rooms().items()
+        ]
+
+    async def async_get_segments(self) -> list[Segment]:
+        """Return the rooms the robot knows."""
+        return self._segments()
+
+    async def async_clean_segments(self, segment_ids: list[str], **kwargs: Any) -> None:
+        """Clean the rooms that belong to the requested areas."""
+        await self.async_clean_segment(list(segment_ids))
+
+    def _resolve_rooms(self, values: list[int | str]) -> list[int]:
+        """Return the IDs of rooms given by ID or name."""
+        rooms = self._known_rooms()
         try:
-            await self.hass.async_add_executor_job(partial(func, *args, **kwargs))
-            return True
-        except DeviceException as exc:
-            _LOGGER.error(error_msg, exc)
-            return False
+            return find_rooms(rooms, values)
+        except ValueError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_room",
+                translation_placeholders={
+                    "room": str(err),
+                    "rooms": ", ".join(rooms.values()) or "-",
+                },
+            ) from err
+
+    def _map_id(self) -> int:
+        """Return the ID of the map in use, as rename_room needs it."""
+        vmap = self.coordinator.map_manager.map
+        if vmap is not None and vmap.map_id:
+            return vmap.map_id
+        if (map_id := self.status.current_map_id) is not None:
+            return map_id
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="map_id_unknown"
+        )
+
+    # Standard actions
 
     async def async_start(self) -> None:
-        """Start or resume cleaning."""
-        mode = self.vacuum_state.get("mode")
-        is_mop = self.vacuum_state.get("is_mop")
-
-        if mode == 4 and self._last_clean_point is not None:
-            method = "set_pointclean"
-            param = [1, self._last_clean_point[0], self._last_clean_point[1]]
-        elif mode == 3:
-            method = "set_mode"
-            param = [3, 1]
-        else:
-            action_mode = 2 if mode == 2 else (3 if is_mop == 2 else is_mop)
-            method = "set_mode_withroom"
-            param = [action_mode, 1, 0]
-
-        await self._try_command(
-            "Unable to start the vacuum: %s",
-            self._vacuum.raw_command, method, param,
-        )
+        """Start cleaning, or resume after a pause."""
+        status = await self.coordinator.async_fresh_status()
+        await self._command("start", self.coordinator.robot.start(status))
 
     async def async_pause(self) -> None:
-        """Pause the cleaning task."""
-        mode = self.vacuum_state.get("mode")
-        is_mop = self.vacuum_state.get("is_mop")
+        """Pause cleaning."""
+        status = await self.coordinator.async_fresh_status()
+        await self._command("pause", self.coordinator.robot.pause(status))
 
-        if mode == 4 and self._last_clean_point is not None:
-            method = "set_pointclean"
-            param = [3, self._last_clean_point[0], self._last_clean_point[1]]
-        elif mode == 3:
-            method = "set_mode"
-            param = [3, 3]
-        else:
-            action_mode = 2 if mode == 2 else (3 if is_mop == 2 else is_mop)
-            method = "set_mode_withroom"
-            param = [action_mode, 3, 0]
+    async def async_stop(self, **kwargs: Any) -> None:
+        """Stop where the robot is."""
+        status = await self.coordinator.async_fresh_status()
+        await self._command("stop", self.coordinator.robot.stop(status))
 
-        await self._try_command(
-            "Unable to pause the vacuum: %s",
-            self._vacuum.raw_command, method, param,
+    async def async_return_to_base(self, **kwargs: Any) -> None:
+        """Send the robot to its dock."""
+        status = await self.coordinator.async_fresh_status()
+        if status.is_docked:
+            _LOGGER.debug("%s is already docked", self.entity_id)
+            return
+        await self._command(
+            "return_to_base", self.coordinator.robot.return_to_dock(status)
         )
 
-    async def async_stop(self, **kwargs) -> None:
-        """Stop cleaning without returning to base."""
-        mode = self.vacuum_state.get("mode")
-        if mode == 3:
-            method = "set_mode"
-            param = [3, 0]
-        elif mode == 4:
-            method = "set_pointclean"
-            param = [0, 0, 0]
-            self._last_clean_point = None
-        else:
-            method = "set_mode"
-            param = [0]
+    async def async_clean_spot(self, **kwargs: Any) -> None:
+        """Clean around where the robot stands."""
 
-        await self._try_command(
-            "Unable to stop the vacuum: %s",
-            self._vacuum.raw_command, method, param,
-        )
-
-    async def async_set_fan_speed(self, fan_speed: str, **kwargs) -> None:
-        """Set the fan speed."""
-        if isinstance(fan_speed, str) and fan_speed.capitalize() in FAN_SPEEDS:
-            speed_value = FAN_SPEEDS[fan_speed.capitalize()]
-        else:
-            try:
-                speed_value = int(fan_speed)
-            except (ValueError, TypeError):
-                _LOGGER.error(
-                    "Invalid fan speed '%s'. Valid: %s", fan_speed, self.fan_speed_list
+        async def _spot() -> None:
+            positions = await self.coordinator.robot.positions()
+            if not positions:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="position_unknown"
                 )
-                return
+            x, y, _heading = positions[-1]
+            await self.coordinator.robot.clean_point(x, y)
 
-        await self._try_command(
-            "Unable to set fan speed: %s",
-            self._vacuum.raw_command, "set_suction", [speed_value],
-        )
+        await self._command("clean_spot", _spot())
 
-    async def async_return_to_base(self, **kwargs) -> None:
-        """Return to dock."""
-        await self._try_command(
-            "Unable to return home: %s",
-            self._vacuum.raw_command, "set_charge", [1],
-        )
+    async def async_locate(self, **kwargs: Any) -> None:
+        """Let the robot say where it is."""
+        await self._command("locate", self.coordinator.robot.locate())
 
-    async def async_locate(self, **kwargs) -> None:
-        """Locate the vacuum (audible signal)."""
-        await self._try_command(
-            "Unable to locate vacuum: %s",
-            self._vacuum.raw_command, "set_resetpos", [1],
-        )
-
-    async def async_send_command(self, command: str, params=None, **kwargs) -> None:
-        """Send a raw miio command to the vacuum."""
-        if isinstance(params, list) and len(params) == 1 and isinstance(params[0], str):
-            param_str = params[0]
-            if "[" in param_str and "]" in param_str:
-                try:
-                    params = ast.literal_eval(param_str)
-                except (ValueError, SyntaxError) as exc:
-                    _LOGGER.error("Error parsing parameters: %s", exc)
-                    return
-            elif param_str.isnumeric():
-                params = [int(param_str)]
-
-        await self._try_command(
-            "Unable to send command: %s",
-            self._vacuum.raw_command, command, params,
-        )
-
-    # ------------------------------------------------------------------
-    # Polling
-    # ------------------------------------------------------------------
-
-    def update(self) -> None:
-        """Fetch state from the device."""
-        try:
-            state = self._vacuum.raw_command("get_prop", ALL_PROPS)
-            if not state or len(state) != len(ALL_PROPS):
-                _LOGGER.warning("Incomplete state received: %s", state)
-                self._attr_available = False
-                return
-
-            self.vacuum_state = dict(zip(ALL_PROPS, state))
-            for ref_key, orig_key in VACUUM_CARD_PROPS_REFERENCES.items():
-                self.vacuum_state[ref_key] = self.vacuum_state.get(orig_key)
-            self._attr_available = True
-
-            self._correct_mop_mode()
-
-        except OSError as exc:
-            _LOGGER.error("Connection error: %s", exc)
-            self._attr_available = False
-        except DeviceException as exc:
-            _LOGGER.warning("Device error while fetching state: %s", exc)
-            self._attr_available = False
-
-    def _correct_mop_mode(self) -> None:
-        """Auto-correct mop mode based on detected box_type and mop_type."""
-        try:
-            current_mode = int(self.vacuum_state.get("is_mop", 0))
-            box_type = int(self.vacuum_state.get("box_type", 0))
-            has_mop = bool(self.vacuum_state.get("mop_type"))
-        except (ValueError, TypeError):
-            return
-
-        if box_type == 3:
-            expected = 1 if has_mop else 0
-        elif box_type == 2:
-            expected = 2
-        elif box_type == 1:
-            expected = 0
-        else:
-            return
-
-        if expected != current_mode:
-            _LOGGER.info("Adjusting mop mode from %s to %s", current_mode, expected)
-            try:
-                self._vacuum.raw_command("set_mop", [expected])
-            except DeviceException as exc:
-                _LOGGER.warning("Failed to adjust mop mode: %s", exc)
-
-    # ------------------------------------------------------------------
-    # Custom services
-    # ------------------------------------------------------------------
-
-    async def async_clean_zone(self, zone, repeats=1) -> None:
-        """Clean specified zone(s)."""
-        result = []
-        idx = 0
-        for z in zone:
-            x1, y2, x2, y1 = z
-            res = "_".join(
-                str(v) for v in [idx, 0, x1, y1, x1, y2, x2, y2, x2, y1]
+    async def async_set_fan_speed(self, fan_speed: str, **kwargs: Any) -> None:
+        """Set the fan speed by name, case-insensitive, or by its number 0-3."""
+        name = _match_fan_speed(fan_speed)
+        if name is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_fan_speed",
+                translation_placeholders={
+                    "fan_speed": str(fan_speed),
+                    "fan_speeds": ", ".join(FAN_SPEEDS),
+                },
             )
-            for _ in range(repeats):
-                result.append(res)
-                idx += 1
-        result = [idx] + result
+        await self._command("set_fan_speed", self.coordinator.robot.set_fan_speed(name))
 
-        if await self._try_command(
-            "Unable to upload map: %s", self._vacuum.raw_command, "set_uploadmap", [1]
-        ):
-            if await self._try_command(
-                "Unable to set zone: %s", self._vacuum.raw_command, "set_zone", result
-            ):
-                await self._try_command(
-                    "Unable to start zone clean: %s",
-                    self._vacuum.raw_command, "set_mode", [3, 1],
-                )
+    async def async_send_command(
+        self,
+        command: str,
+        params: dict[str, Any] | list[Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Send a raw miIO command."""
+        await self._command(
+            command, self.coordinator.robot.raw(command, _fix_params(params))
+        )
 
-    async def async_clean_area(self, area, repeats=1) -> None:
-        """Clean specified area(s) defined by 8 coordinates each."""
-        result = []
-        idx = 0
-        for coords in area:
-            coords = list(coords)
-            if len(coords) != 8:
-                _LOGGER.error(
-                    "Area must have 8 coordinates, got %d: %s", len(coords), coords
-                )
-                return
-            res = "_".join(str(v) for v in [idx, 0] + coords)
-            for _ in range(repeats):
-                result.append(res)
-                idx += 1
-        result = [idx] + result
+    # Actions of this integration
 
-        if await self._try_command(
-            "Unable to upload map: %s", self._vacuum.raw_command, "set_uploadmap", [1]
-        ):
-            if await self._try_command(
-                "Unable to set area: %s", self._vacuum.raw_command, "set_zone", result
-            ):
-                await self._try_command(
-                    "Unable to start area clean: %s",
-                    self._vacuum.raw_command, "set_mode", [3, 1],
-                )
+    async def async_clean_zone(self, zone: list[list[float]], repeats: int = 1) -> None:
+        """Clean rectangles."""
+        await self._command(
+            "clean_zone", self.coordinator.robot.clean_zones(zone, repeats)
+        )
 
-    async def async_clean_point(self, point) -> None:
-        """Clean a specific point (spot cleaning)."""
+    async def async_clean_area(self, area: list[list[float]], repeats: int = 1) -> None:
+        """Clean areas given by 4 corners."""
+        await self._command(
+            "clean_area", self.coordinator.robot.clean_polygons(area, repeats)
+        )
+
+    async def async_clean_point(self, point: list[float]) -> None:
+        """Clean around one point."""
         x, y = point
-        self._last_clean_point = point
-        if await self._try_command(
-            "Unable to upload map: %s", self._vacuum.raw_command, "set_uploadmap", [0]
-        ):
-            await self._try_command(
-                "Unable to start point clean: %s",
-                self._vacuum.raw_command, "set_pointclean", [1, x, y],
-            )
+        await self._command("clean_point", self.coordinator.robot.clean_point(x, y))
 
-    async def async_clean_segment(self, segments) -> None:
-        """Clean specified room segment(s)."""
-        if isinstance(segments, int):
-            segments = [segments]
-        if await self._try_command(
-            "Unable to upload map: %s", self._vacuum.raw_command, "set_uploadmap", [1]
-        ):
-            params = [0, 1, len(segments)] + segments
-            await self._try_command(
-                "Unable to start segment clean: %s",
-                self._vacuum.raw_command, "set_mode_withroom", params,
-            )
+    async def async_clean_segment(
+        self, segments: list[int | str], repeats: int = 1
+    ) -> None:
+        """Clean rooms by their ID or name, each one up to 3 times."""
+        rooms = self._resolve_rooms(segments)
+        status = await self.coordinator.async_fresh_status()
+        await self._command(
+            "clean_segment",
+            self.coordinator.robot.clean_segments(status, rooms, repeats),
+        )
+
+    async def async_rename_room(self, room: int | str, name: str) -> None:
+        """Rename a room of the map in use."""
+        (room_id,) = self._resolve_rooms([room])
+        map_id = self._map_id()
+        await self._command(
+            "rename_room",
+            self.coordinator.robot.rename_rooms(map_id, {room_id: name.strip()}),
+        )
+
+    async def async_set_restrictions(
+        self,
+        walls: list[list[float]] | None = None,
+        zones: list[list[float]] | None = None,
+    ) -> None:
+        """Replace all virtual walls and no-go zones."""
+        await self._command(
+            "set_restrictions",
+            self.coordinator.robot.set_restrictions(walls or [], zones or []),
+        )
+
+    async def async_raw_command(
+        self, command: str, params: Any = None
+    ) -> dict[str, Any]:
+        """Send a raw miIO command and return what the robot answers."""
+        result: dict[str, Any] = {}
+
+        async def _send() -> None:
+            result["result"] = await self.coordinator.robot.raw(command, params)
+
+        await self._command(command, _send())
+        return result
+
+
+def _match_fan_speed(fan_speed: str) -> str | None:
+    for name, number in FAN_SPEEDS.items():
+        if str(fan_speed).strip().lower() in (name.lower(), str(number)):
+            return name
+    return None
+
+
+def _fix_params(params: dict[str, Any] | list[Any] | None) -> Any:
+    """Accept params given as one JSON string, like the old version did."""
+    if isinstance(params, list) and len(params) == 1 and isinstance(params[0], str):
+        text = params[0].strip()
+        if text.startswith(("[", "{")):
+            try:
+                return json.loads(text)
+            except ValueError:
+                return params
+        if text.lstrip("-").isdigit():
+            return [int(text)]
+    return params

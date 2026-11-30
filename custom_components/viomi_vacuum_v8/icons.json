@@ -1,0 +1,182 @@
+{
+  "entity": {
+    "sensor": {
+      "status": {
+        "default": "mdi:robot-vacuum",
+        "state": {
+          "paused": "mdi:pause-circle",
+          "returning": "mdi:home-import-outline",
+          "low_battery_returning": "mdi:battery-alert",
+          "finished_returning": "mdi:home-import-outline",
+          "aborted_returning": "mdi:home-import-outline",
+          "charging": "mdi:battery-charging",
+          "fully_charged": "mdi:battery",
+          "error": "mdi:alert-circle"
+        }
+      },
+      "error": {
+        "default": "mdi:alert-circle",
+        "state": {
+          "none": "mdi:check-circle-outline"
+        }
+      },
+      "cleaning_time": {
+        "default": "mdi:timer-outline"
+      },
+      "cleaned_area": {
+        "default": "mdi:texture-box"
+      },
+      "main_brush_left": {
+        "default": "mdi:brush"
+      },
+      "side_brush_left": {
+        "default": "mdi:brush"
+      },
+      "filter_left": {
+        "default": "mdi:air-filter"
+      },
+      "mop_left": {
+        "default": "mdi:water"
+      },
+      "raw_status": {
+        "default": "mdi:code-json"
+      }
+    },
+    "binary_sensor": {
+      "mop_attached": {
+        "default": "mdi:water-off",
+        "state": {
+          "on": "mdi:water"
+        }
+      },
+      "dust_bin": {
+        "default": "mdi:trash-can-outline"
+      },
+      "water_tank": {
+        "default": "mdi:cup-water"
+      }
+    },
+    "select": {
+      "cleaning_mode": {
+        "default": "mdi:broom",
+        "state": {
+          "vacuum": "mdi:robot-vacuum",
+          "vacuum_and_mop": "mdi:robot-vacuum-variant",
+          "mop": "mdi:water"
+        }
+      },
+      "water_level": {
+        "default": "mdi:water-percent"
+      },
+      "mop_route": {
+        "default": "mdi:vector-polyline",
+        "state": {
+          "s_shape": "mdi:sine-wave",
+          "y_shape": "mdi:call-split"
+        }
+      },
+      "active_map": {
+        "default": "mdi:layers-outline"
+      }
+    },
+    "switch": {
+      "repeat_cleaning": {
+        "default": "mdi:repeat"
+      },
+      "edge_mode": {
+        "default": "mdi:border-outside"
+      },
+      "lights": {
+        "default": "mdi:lightbulb-outline",
+        "state": {
+          "on": "mdi:lightbulb-on-outline"
+        }
+      },
+      "do_not_disturb": {
+        "default": "mdi:minus-circle-outline",
+        "state": {
+          "on": "mdi:minus-circle"
+        }
+      },
+      "remember_map": {
+        "default": "mdi:map-check-outline"
+      }
+    },
+    "time": {
+      "dnd_start": {
+        "default": "mdi:clock-start"
+      },
+      "dnd_end": {
+        "default": "mdi:clock-end"
+      }
+    },
+    "number": {
+      "volume": {
+        "default": "mdi:volume-high"
+      },
+      "map_rotation": {
+        "default": "mdi:rotate-right"
+      },
+      "map_zoom": {
+        "default": "mdi:magnify-plus-outline"
+      },
+      "map_offset_x": {
+        "default": "mdi:arrow-left-right"
+      },
+      "map_offset_y": {
+        "default": "mdi:arrow-up-down"
+      },
+      "map_size": {
+        "default": "mdi:resize"
+      }
+    },
+    "button": {
+      "reset_main_brush": {
+        "default": "mdi:brush"
+      },
+      "reset_side_brush": {
+        "default": "mdi:brush"
+      },
+      "reset_filter": {
+        "default": "mdi:air-filter"
+      },
+      "reset_mop": {
+        "default": "mdi:water"
+      }
+    },
+    "camera": {
+      "map": {
+        "default": "mdi:floor-plan"
+      }
+    }
+  },
+  "services": {
+    "clean_zone": {
+      "service": "mdi:select-drag"
+    },
+    "clean_area": {
+      "service": "mdi:vector-polygon"
+    },
+    "clean_point": {
+      "service": "mdi:target"
+    },
+    "clean_segment": {
+      "service": "mdi:floor-plan"
+    },
+    "rename_room": {
+      "service": "mdi:rename-box"
+    },
+    "set_restrictions": {
+      "service": "mdi:wall"
+    },
+    "xiaomi_clean_zone": {
+      "service": "mdi:select-drag"
+    },
+    "xiaomi_clean_point": {
+      "service": "mdi:target"
+    },
+    "raw_command": {
+      "service": "mdi:console"
+    }
+  }
+}

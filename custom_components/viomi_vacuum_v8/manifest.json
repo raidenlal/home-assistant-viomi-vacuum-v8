@@ -1,10 +1,16 @@
 {
   "domain": "viomi_vacuum_v8",
   "name": "Viomi Vacuum V8",
-  "version": "2026.5.1",
-  "documentation": "https://github.com/raidenlal/home-assistant-viomi-vacuum-v8/",
-  "requirements": ["python-miio>=0.5.12"],
+  "categories": ["appliances_cleaning.cleaning"],
+  "codeowners": ["@raidenlal"],
+  "config_flow": true,
   "dependencies": [],
-  "codeowners": ["@nqkdev", "@KrzysztofHajdamowicz", "@tykarol", "@raidenlal"],
-  "iot_class": "local_polling"
+  "dhcp": [{ "hostname": "viomi-vacuum-*" }, { "registered_devices": true }],
+  "documentation": "https://github.com/raidenlal/home-assistant-viomi-vacuum-v8",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/raidenlal/home-assistant-viomi-vacuum-v8/issues",
+  "requirements": [],
+  "version": "2026.12.5",
+  "zeroconf": [{ "type": "_miio._udp.local.", "name": "viomi-vacuum-*" }]
 }

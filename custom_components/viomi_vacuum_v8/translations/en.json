@@ -1,0 +1,579 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Add a Viomi robot",
+        "description": "The easiest way: log in to the Xiaomi account of the robot (the account of the Mi Home app). Home Assistant then finds the robot, its IP address and its token, and shows the floor plan on the map. No password is stored in Home Assistant.",
+        "menu_options": {
+          "cloud_qr": "Log in to the Xiaomi account (QR code)",
+          "manual": "Enter the IP address and the token"
+        }
+      },
+      "manual": {
+        "title": "Connect the robot",
+        "description": "Enter the IP address and the 32-character token of the robot. The token is shown by the [Xiaomi cloud tokens extractor]({extractor_url}), or found for you when you log in to the Xiaomi account instead.",
+        "data": {
+          "host": "IP address",
+          "token": "Token",
+          "name": "Name"
+        },
+        "data_description": {
+          "host": "For example 192.168.0.105. A fixed address in your router helps, but is not needed: the integration finds the robot again when its address changes.",
+          "token": "32 hexadecimal characters.",
+          "name": "The name of the device in Home Assistant."
+        }
+      },
+      "cloud_pick": {
+        "title": "Pick the robot",
+        "description": "These Viomi robots are in the Xiaomi account.",
+        "data": {
+          "robot": "Robot"
+        }
+      },
+      "map": {
+        "title": "Map",
+        "description": "The robot uploads its map to the Xiaomi cloud only. To show the floor plan, log in to the Xiaomi account of the robot, with a QR code or a link: no password is stored in Home Assistant. Without it, the map shows the live path of the robot only. You can log in later in the options.",
+        "menu_options": {
+          "cloud_qr": "Log in to the Xiaomi cloud",
+          "finish": "Skip, live path only"
+        }
+      },
+      "discovery_confirm": {
+        "title": "Viomi robot found",
+        "description": "A Viomi robot was found at {host}. To add it, Home Assistant needs its token.",
+        "menu_options": {
+          "cloud_qr": "Log in to the Xiaomi account (QR code), it brings the token",
+          "manual": "Enter the token"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Connect {name} again",
+        "description": "Either the robot ignores the stored token (it changes when the robot is reset or added to the Mi Home app again), or the Xiaomi login of the map expired. Logging in again fixes both: it brings the current token and IP address too.",
+        "menu_options": {
+          "cloud_qr": "Log in to the Xiaomi account (QR code)",
+          "reauth_token": "Enter the new token"
+        }
+      },
+      "reauth_token": {
+        "title": "Enter the new token",
+        "description": "The token is shown by the [Xiaomi cloud tokens extractor]({extractor_url}).",
+        "data": {
+          "host": "IP address",
+          "token": "Token"
+        },
+        "data_description": {
+          "host": "For example 192.168.0.105.",
+          "token": "32 hexadecimal characters."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "description": "Use this after the robot got a new token after a reset, or to point it to another IP address. The token is shown by the [Xiaomi cloud tokens extractor]({extractor_url}).",
+        "data": {
+          "host": "IP address",
+          "token": "Token"
+        },
+        "data_description": {
+          "host": "For example 192.168.0.105.",
+          "token": "32 hexadecimal characters."
+        }
+      },
+      "cloud_qr": {
+        "title": "Log in to the Xiaomi account"
+      }
+    },
+    "error": {
+      "cannot_connect": "The robot does not answer. Check the IP address, and that Home Assistant and the robot are in the same network.",
+      "invalid_host": "Enter an IP address or a host name, for example 192.168.0.105.",
+      "invalid_token": "The token must have exactly 32 hexadecimal characters.",
+      "wrong_token": "The robot answers, but not to this token. Check the token.",
+      "not_a_vacuum": "The device at this address is not a robot vacuum.",
+      "wrong_device": "This IP address belongs to another device.",
+      "cloud_no_token": "The Xiaomi cloud has no token or no IP address for this robot. Enter them by hand.",
+      "unknown": "Unexpected error, see the log."
+    },
+    "abort": {
+      "already_configured": "This robot is already set up.",
+      "already_in_progress": "This robot is being set up already.",
+      "cannot_connect": "The robot does not answer.",
+      "invalid_token": "The token in configuration.yaml is not valid.",
+      "not_supported": "This device is not a supported Viomi robot.",
+      "reauth_successful": "The robot is connected again.",
+      "reconfigure_successful": "The connection was changed.",
+      "wrong_device": "This IP address and token belong to another robot.",
+      "cloud_unavailable": "The Xiaomi cloud could not be reached. Try again later.",
+      "cloud_login_failed": "The Xiaomi login did not complete. Start it again, and log in within 5 minutes.",
+      "cloud_device_not_found": "This robot is not in the Xiaomi account you logged in with. Log in with the account the robot was set up with in the Mi Home app.",
+      "no_cloud_robots": "There is no Viomi robot in this Xiaomi account. Log in with the account the robot was set up with in the Mi Home app, or enter the token by hand."
+    },
+    "progress": {
+      "qr_login": "Scan this code with the camera of your phone, or open [this login link]({login_url}) on any device, and log in to the Xiaomi account the robot belongs to. Two-factor checks happen there too. This page continues by itself when you are logged in.\n\n![QR code]({qr_image})"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "menu_options": {
+          "settings": "Settings",
+          "cloud_qr": "Log in to the Xiaomi cloud for the map",
+          "cloud_logout": "Log out of the Xiaomi cloud"
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "data": {
+          "auto_mop_mode": "Match the cleaning mode to the container",
+          "rooms": "Rooms",
+          "live_interval": "Live position interval",
+          "cloud_interval": "Floor plan interval while cleaning",
+          "request_upload": "Ask the robot to upload its map"
+        },
+        "data_description": {
+          "auto_mop_mode": "When you insert another container or attach or remove the mop, switch to vacuum, vacuum and mop, or mop. Only a change triggers it, so a mode you pick afterwards stays.",
+          "rooms": "Only needed without the Xiaomi cloud login, which brings the rooms of the map. Rooms as \"ID: name\", separated by commas or new lines, for example \"10: Kitchen, 11: Living room\".",
+          "live_interval": "How often the position is read from the robot while it cleans. The map refreshes once a second.",
+          "cloud_interval": "How often the floor plan is downloaded while the robot cleans. When it rests: every 30 minutes, and right after a job.",
+          "request_upload": "While cleaning, ask the robot to upload a fresh map before each download, like the Mi Home app does when it shows the map."
+        }
+      },
+      "cloud_qr": {
+        "title": "Log in to the Xiaomi account"
+      }
+    },
+    "error": {
+      "invalid_rooms": "Every room needs a numeric ID, like \"10: Kitchen\"."
+    },
+    "progress": {
+      "qr_login": "Scan this code with the camera of your phone, or open [this login link]({login_url}) on any device, and log in to the Xiaomi account the robot belongs to. Two-factor checks happen there too. This page continues by itself when you are logged in.\n\n![QR code]({qr_image})"
+    },
+    "abort": {
+      "cloud_unavailable": "The Xiaomi cloud could not be reached. Try again later.",
+      "cloud_login_failed": "The Xiaomi login did not complete. Start it again, and log in within 5 minutes.",
+      "cloud_device_not_found": "This robot is not in the Xiaomi account you logged in with. Log in with the account the robot was set up with in the Mi Home app."
+    }
+  },
+  "entity": {
+    "vacuum": {
+      "viomi": {
+        "state_attributes": {
+          "status": {
+            "name": "Status",
+            "state": {
+              "idle": "Idle",
+              "paused": "Paused",
+              "vacuuming": "Vacuuming",
+              "vacuuming_and_mopping": "Vacuuming and mopping",
+              "mopping": "Mopping",
+              "zone_cleaning": "Cleaning a zone",
+              "spot_cleaning": "Cleaning a spot",
+              "edge_cleaning": "Cleaning along the walls",
+              "remote_control": "Remote control",
+              "returning": "Returning to the dock",
+              "low_battery_returning": "Battery low, returning to the dock",
+              "finished_returning": "Finished, returning to the dock",
+              "aborted_returning": "Stopped, returning to the dock",
+              "docked": "Docked",
+              "charging": "Charging",
+              "fully_charged": "Fully charged",
+              "error": "Error"
+            }
+          },
+          "error": {
+            "name": "Error",
+            "state": {
+              "none": "No error",
+              "lidar_timeout": "Laser distance sensor blocked",
+              "wheels_suspended": "Wheels in the air, put the robot on the floor",
+              "low_battery": "Battery too low",
+              "dust_bin_missing": "Dust bin missing",
+              "location_unknown": "Cannot find its position",
+              "uneven_ground": "Uneven ground, move the robot to a flat floor",
+              "cliff_sensor_error": "Cliff sensor error, wipe the sensors",
+              "collision_sensor_error": "Bumper error, check the collision sensor",
+              "cannot_return_to_dock": "Could not return to the dock",
+              "cannot_navigate": "Could not get there, remove obstacles",
+              "stuck": "Stuck, remove obstacles",
+              "charging_error": "Charging error, clean the charging contacts",
+              "temperature_error": "Temperature error, let the robot cool down",
+              "water_tank_missing": "Water tank missing",
+              "mop_missing": "Mop missing",
+              "water_tank_empty": "Not enough water in the tank",
+              "remove_mop": "Remove the mop and the water tank",
+              "mop_and_water_tank_missing": "Mop and water tank missing",
+              "mop_and_box_missing": "Mop and 2-in-1 container missing",
+              "box_missing": "2-in-1 container missing",
+              "do_not_disturb": "Not cleaning during do-not-disturb hours",
+              "unknown_error": "Unknown error"
+            }
+          },
+          "cleaned_area": {
+            "name": "Cleaned area"
+          },
+          "cleaning_time": {
+            "name": "Cleaning time"
+          },
+          "error_code": {
+            "name": "Error code"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "paused": "Paused",
+          "vacuuming": "Vacuuming",
+          "vacuuming_and_mopping": "Vacuuming and mopping",
+          "mopping": "Mopping",
+          "zone_cleaning": "Cleaning a zone",
+          "spot_cleaning": "Cleaning a spot",
+          "edge_cleaning": "Cleaning along the walls",
+          "remote_control": "Remote control",
+          "returning": "Returning to the dock",
+          "low_battery_returning": "Battery low, returning to the dock",
+          "finished_returning": "Finished, returning to the dock",
+          "aborted_returning": "Stopped, returning to the dock",
+          "docked": "Docked",
+          "charging": "Charging",
+          "fully_charged": "Fully charged",
+          "error": "Error"
+        }
+      },
+      "error": {
+        "name": "Error",
+        "state": {
+          "none": "No error",
+          "lidar_timeout": "Laser distance sensor blocked",
+          "wheels_suspended": "Wheels in the air, put the robot on the floor",
+          "low_battery": "Battery too low",
+          "dust_bin_missing": "Dust bin missing",
+          "location_unknown": "Cannot find its position",
+          "uneven_ground": "Uneven ground, move the robot to a flat floor",
+          "cliff_sensor_error": "Cliff sensor error, wipe the sensors",
+          "collision_sensor_error": "Bumper error, check the collision sensor",
+          "cannot_return_to_dock": "Could not return to the dock",
+          "cannot_navigate": "Could not get there, remove obstacles",
+          "stuck": "Stuck, remove obstacles",
+          "charging_error": "Charging error, clean the charging contacts",
+          "temperature_error": "Temperature error, let the robot cool down",
+          "water_tank_missing": "Water tank missing",
+          "mop_missing": "Mop missing",
+          "water_tank_empty": "Not enough water in the tank",
+          "remove_mop": "Remove the mop and the water tank",
+          "mop_and_water_tank_missing": "Mop and water tank missing",
+          "mop_and_box_missing": "Mop and 2-in-1 container missing",
+          "box_missing": "2-in-1 container missing",
+          "do_not_disturb": "Not cleaning during do-not-disturb hours",
+          "unknown_error": "Unknown error"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Code"
+          }
+        }
+      },
+      "cleaning_time": {
+        "name": "Cleaning time"
+      },
+      "cleaned_area": {
+        "name": "Cleaned area"
+      },
+      "main_brush_left": {
+        "name": "Main brush left"
+      },
+      "side_brush_left": {
+        "name": "Side brush left"
+      },
+      "filter_left": {
+        "name": "Filter left"
+      },
+      "mop_left": {
+        "name": "Mop left"
+      },
+      "raw_status": {
+        "name": "Raw status"
+      }
+    },
+    "binary_sensor": {
+      "mop_attached": {
+        "name": "Mop attached"
+      },
+      "dust_bin": {
+        "name": "Dust bin"
+      },
+      "water_tank": {
+        "name": "Water tank"
+      }
+    },
+    "select": {
+      "cleaning_mode": {
+        "name": "Cleaning mode",
+        "state": {
+          "vacuum": "Vacuum",
+          "vacuum_and_mop": "Vacuum and mop",
+          "mop": "Mop"
+        }
+      },
+      "water_level": {
+        "name": "Water level",
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      },
+      "mop_route": {
+        "name": "Mop route",
+        "state": {
+          "s_shape": "S-shaped",
+          "y_shape": "Y-shaped"
+        }
+      },
+      "active_map": {
+        "name": "Map in use"
+      }
+    },
+    "switch": {
+      "repeat_cleaning": {
+        "name": "Clean twice"
+      },
+      "edge_mode": {
+        "name": "Edge cleaning"
+      },
+      "lights": {
+        "name": "Button lights"
+      },
+      "do_not_disturb": {
+        "name": "Do not disturb"
+      },
+      "remember_map": {
+        "name": "Remember the map"
+      }
+    },
+    "time": {
+      "dnd_start": {
+        "name": "Do not disturb start"
+      },
+      "dnd_end": {
+        "name": "Do not disturb end"
+      }
+    },
+    "number": {
+      "volume": {
+        "name": "Voice volume"
+      },
+      "map_rotation": {
+        "name": "Map rotation"
+      },
+      "map_zoom": {
+        "name": "Map zoom"
+      },
+      "map_offset_x": {
+        "name": "Map offset X"
+      },
+      "map_offset_y": {
+        "name": "Map offset Y"
+      },
+      "map_size": {
+        "name": "Map picture size"
+      }
+    },
+    "button": {
+      "reset_main_brush": {
+        "name": "Reset main brush"
+      },
+      "reset_side_brush": {
+        "name": "Reset side brush"
+      },
+      "reset_filter": {
+        "name": "Reset filter"
+      },
+      "reset_mop": {
+        "name": "Reset mop"
+      }
+    },
+    "camera": {
+      "map": {
+        "name": "Map"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "The robot at {host} does not answer: {error}"
+    },
+    "token_rejected": {
+      "message": "The robot at {host} answers but ignores the token; it changes when the robot is reset or added to the Mi Home app again. Enter the new token (Reconfigure), or log in to the Xiaomi account."
+    },
+    "wrong_device": {
+      "message": "Another device answers at {host}, the robot has a new IP address: {error}"
+    },
+    "robot_unreachable": {
+      "message": "The robot at {host} does not answer: {error}"
+    },
+    "command_failed": {
+      "message": "The robot did not accept {command}: {error}"
+    },
+    "invalid_request": {
+      "message": "{command} can't be done like this: {error}"
+    },
+    "duplicate_entry": {
+      "message": "This robot is already set up as {title}. Delete one of the two entries."
+    },
+    "invalid_fan_speed": {
+      "message": "Unknown fan speed {fan_speed}. Use one of: {fan_speeds}."
+    },
+    "edge_mode_while_cleaning": {
+      "message": "Edge cleaning can only be switched while the robot does not clean; it applies to the next job."
+    },
+    "dnd_unknown": {
+      "message": "The do-not-disturb hours have not been read from the robot yet. Try again in a minute."
+    },
+    "unknown_map": {
+      "message": "Unknown map {map}."
+    },
+    "unknown_room": {
+      "message": "{room}. Known rooms: {rooms}."
+    },
+    "map_id_unknown": {
+      "message": "The map in use is not known yet, so rooms can't be renamed. Log in to the Xiaomi cloud for the map, or wait until the robot reports its map."
+    },
+    "position_unknown": {
+      "message": "The robot does not report its position, so it can't clean the spot where it stands."
+    }
+  },
+  "issues": {
+    "deprecated_yaml": {
+      "title": "Remove the Viomi Vacuum V8 YAML configuration",
+      "description": "Your `vacuum:` entry with `platform: viomi_vacuum_v8` for {host} was imported, and the robot is now configured in **Settings > Devices & services**. Remove the entry from `configuration.yaml` and restart Home Assistant to fix this issue."
+    },
+    "deprecated_yaml_import_failed": {
+      "title": "The Viomi Vacuum V8 YAML configuration was not imported",
+      "description": "The `vacuum:` entry with `platform: viomi_vacuum_v8` for {host} could not be imported ({reason}). Add the robot in **Settings > Devices & services**, then remove the entry from `configuration.yaml` and restart Home Assistant."
+    }
+  },
+  "services": {
+    "clean_zone": {
+      "name": "Clean zone",
+      "description": "Cleans one or more rectangles.",
+      "fields": {
+        "zone": {
+          "name": "Zones",
+          "description": "List of rectangles, each [x1, y1, x2, y2] in meters from the map origin."
+        },
+        "repeats": {
+          "name": "Repeats",
+          "description": "How often each zone is cleaned, 1 to 3."
+        }
+      }
+    },
+    "clean_area": {
+      "name": "Clean area",
+      "description": "Cleans one or more areas given by their four corners.",
+      "fields": {
+        "area": {
+          "name": "Areas",
+          "description": "List of areas, each 8 numbers: 4 corners as x, y in meters."
+        },
+        "repeats": {
+          "name": "Repeats",
+          "description": "How often each area is cleaned, 1 to 3."
+        }
+      }
+    },
+    "clean_point": {
+      "name": "Clean point",
+      "description": "Cleans around one point.",
+      "fields": {
+        "point": {
+          "name": "Point",
+          "description": "[x, y] in meters from the map origin."
+        }
+      }
+    },
+    "clean_segment": {
+      "name": "Clean rooms",
+      "description": "Cleans rooms by their ID or their name.",
+      "fields": {
+        "segments": {
+          "name": "Rooms",
+          "description": "Room IDs or names, for example [10, 11] or [\"Kitchen\", \"Hall\"]. The names are those of the cloud map, or of the rooms option."
+        },
+        "repeats": {
+          "name": "Repeats",
+          "description": "How often each room is cleaned, 1 to 3. The passes of a room follow each other."
+        }
+      }
+    },
+    "rename_room": {
+      "name": "Rename room",
+      "description": "Renames a room of the map in use, on the robot and in the Mi Home app.",
+      "fields": {
+        "room": {
+          "name": "Room",
+          "description": "The ID or the current name of the room."
+        },
+        "name": {
+          "name": "New name",
+          "description": "Up to 30 characters."
+        }
+      }
+    },
+    "set_restrictions": {
+      "name": "Set virtual walls and no-go zones",
+      "description": "Replaces all virtual walls and no-go zones of the map in use. Without walls and zones, it removes them all.",
+      "fields": {
+        "walls": {
+          "name": "Virtual walls",
+          "description": "List of walls, each [x1, y1, x2, y2] in meters: from one end to the other."
+        },
+        "zones": {
+          "name": "No-go zones",
+          "description": "List of zones, each 8 numbers: 4 corners as x, y in meters."
+        }
+      }
+    },
+    "xiaomi_clean_zone": {
+      "name": "Clean zone (old name)",
+      "description": "Old name of Clean zone, kept for existing automations.",
+      "fields": {
+        "zone": {
+          "name": "Zones",
+          "description": "List of rectangles, each [x1, y1, x2, y2] in meters from the map origin."
+        },
+        "repeats": {
+          "name": "Repeats",
+          "description": "How often each zone is cleaned, 1 to 3."
+        }
+      }
+    },
+    "xiaomi_clean_point": {
+      "name": "Clean point (old name)",
+      "description": "Old name of Clean point, kept for existing automations.",
+      "fields": {
+        "point": {
+          "name": "Point",
+          "description": "[x, y] in meters from the map origin."
+        }
+      }
+    },
+    "raw_command": {
+      "name": "Raw command",
+      "description": "Sends a miIO command and returns the answer of the robot. For exploring commands; prefer the regular actions.",
+      "fields": {
+        "command": {
+          "name": "Command",
+          "description": "The miIO method, for example get_prop."
+        },
+        "params": {
+          "name": "Parameters",
+          "description": "List or object of parameters, for example [\"run_state\", \"err_state\"]."
+        }
+      }
+    }
+  }
+}
