@@ -11,6 +11,6 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/raidenlal/home-assistant-viomi-vacuum-v8/issues",
   "requirements": [],
-  "version": "2026.12.5",
+  "version": "2026.12.6",
   "zeroconf": [{ "type": "_miio._udp.local.", "name": "viomi-vacuum-*" }]
 }

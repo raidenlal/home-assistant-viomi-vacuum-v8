@@ -36,7 +36,7 @@ from .const import (
     MAP_IDLE_INTERVAL,
 )
 from .miio import MiioDeviceError, MiioError
-from .robot import parse_positions
+from .robot import Position, parse_positions
 
 if TYPE_CHECKING:
     from .coordinator import ViomiConfigEntry, ViomiCoordinator
@@ -760,6 +760,7 @@ class ViomiMapManager:
         self.cloud_error: str | None = None
         self.live_supported = True
         self._live_failures = 0
+        self._last_positions: list[Position] = []  # the previous get_curpos answer
         self._renderer = MapRenderer()
         self._rendered: Rendered | None = None
         self._version = 0
@@ -837,6 +838,7 @@ class ViomiMapManager:
         if active != self._was_active:
             if active and self._was_active is not None:
                 self.live = LiveState()  # a new job starts with an empty path
+                self._last_positions = []
                 self._changed()
             if self._was_active is not None:
                 # The robot uploads a new map when a job starts or ends; it can
@@ -898,8 +900,10 @@ class ViomiMapManager:
         self._live_failures = 0
         if not positions:
             return
+        new = _new_positions(self._last_positions, positions)
+        self._last_positions = positions
         path = self.live.path
-        for x, y, _phi in positions:
+        for x, y, _phi in new:
             if not path or math.dist(path[-1], (x, y)) >= _MIN_STEP_M:
                 path.append((x, y))
         del path[:-_MAX_LIVE_POINTS]
@@ -985,6 +989,22 @@ class ViomiMapManager:
                 )
                 self._rendered_version = version
             return self._rendered
+
+
+def _new_positions(previous: list[Position], current: list[Position]) -> list[Position]:
+    """Return the positions of a get_curpos answer that are new for the path.
+
+    The robot answers its last positions, oldest first, so two answers in a row
+    overlap: the new one starts with the end of the previous one. Added again,
+    those would draw a line back across every corner. The first answer of a job
+    can still hold positions from before it, so only its newest one counts.
+    """
+    if not previous:
+        return current[-1:]
+    for overlap in range(min(len(previous), len(current)), 0, -1):
+        if previous[-overlap:] == current[:overlap]:
+            return current[overlap:]
+    return current
 
 
 def _pose_data(vmap: ViomiMap) -> tuple[Any, ...]:
